@@ -1,49 +1,48 @@
+const RING: u32 = 6;
+
 #[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Debug)]
 enum Waypoint {
-    R = 1,
-    O = 2,
-    Y = 3,
-    G = 4,
-    B = 5,
-    V = 6,
+    R = 0,
+    O = 1,
+    Y = 2,
+    G = 3,
+    B = 4,
+    V = 5,
 }
+
+impl Waypoint {
+    fn from_char(c: char) -> Self {
+        match c {
+            'r' => Waypoint::R,
+            'o' => Waypoint::O,
+            'y' => Waypoint::Y,
+            'g' => Waypoint::G,
+            'b' => Waypoint::B,
+            'v' => Waypoint::V,
+            _ => panic!("Unhandled char"),
+        }
+    }
+}
+
+const PART2_ORDER: [Waypoint; 6] = [
+    Waypoint::R,
+    Waypoint::V,
+    Waypoint::B,
+    Waypoint::G,
+    Waypoint::Y,
+    Waypoint::O,
+];
 
 fn get_input() -> Vec<Waypoint> {
     let input = "bgoogvbbggggbbbooovvbbggobroovrobbbbrgrbbgbgbvbbbgrvgbggvbvvrovorbgvbvbrbobvvobgbbgbgorvbgrgrgvgorbrrbroobgvgbbogvvrvvrbvoovorgovbvbbrvrrbvrvbrrbgbgbvrbggoroobbvovbgvvovvbovbvgoovbvvvovrrobobvovggbvrovvgbvovgrrovggbvggvrogorbogvoorbvvbvbovrrobbrorvgvggvrrgrogvorvorobbvrvrogovrgbobbrbbvgogogorgbbgvrvobvrvovbrvvrvoooovrrvgvgboobrgobbrbovorgbvbgbbbrbgbrorogrobobgbogvvrrovrrgrorvbrobgbvvoorbggbgrbvgbobovgbgrgbrgborroggorbogogvovgbrbrrroobovorobgorooggbgvorggrbbbboooovrbbrvbggbvrbbvovgobbbvvoovorbrgvrogbovvrbvbgbgvgvgbrobbgooogbrggorbrgbrgobbogvbgbgbbvobbgvbgrorgrogbvorborbrvgvobrbvoovbvvbvvrrgbgrvvbrbbobbvgvoororooooborrbbbgvovogogrgorbobrbggvoorgrovvogrrrbrgbvbrboobvobovvrrvbbvrvovbgrgvvbvvggovrobogvggobbvvbogbbvbvrvvbvvvogbbvorgggbgrrgvrrrbvogrbrbgggobvbgvgbbbbgborooobbrbrvobbbrgboorbrvvobvbrvovovrborvobbborbrobrrbgvvobooogbvbvovrvbvvbrvgvbbobovvvorbrrvvgrobvgbboogrbrbovgrovbrgbbggvgooovbrogogrgbbvogvggobogrgrrvvvbvbvbgobggvbbgrvbvrrorbgvvgogrbovogrorrgvrrvobbgvobbbvovrbbvggrobovvbbrvvgrrbgobbbgrrbgrgobbgrvgoborogvbgvgboogbbvovrgvbrorobbvvbvvoorvbbgvvborb";
 
-    let mut vec: Vec<Waypoint> = Vec::new();
-
-    for char in input.chars() {
-        if char == 'r' {
-            vec.push(Waypoint::R)
-        } else if char == 'o' {
-            vec.push(Waypoint::O)
-        } else if char == 'y' {
-            vec.push(Waypoint::Y)
-        } else if char == 'g' {
-            vec.push(Waypoint::G)
-        } else if char == 'b' {
-            vec.push(Waypoint::B)
-        } else if char == 'v' {
-            vec.push(Waypoint::V)
-        } else {
-            panic!("unhandled char")
-        }
-    }
-
-    vec
+    input.chars().map(Waypoint::from_char).collect()
 }
 
-fn get_distance(current_position: &Waypoint, travel_to: &Waypoint) -> u32 {
-    let result = if travel_to == current_position {
-        6
-    } else if travel_to > current_position {
-        *travel_to as u32 - *current_position as u32
-    } else {
-        6 - (*current_position as u32 - *travel_to as u32)
-    };
+fn get_distance(from: &Waypoint, to: &Waypoint) -> u32 {
+    let diff = (*to as u32 + RING - *from as u32) % RING;
 
-    result
+    if diff == 0 { RING } else { diff }
 }
 
 fn get_whole_distance(input: &Vec<Waypoint>) -> u32 {
@@ -60,6 +59,33 @@ fn get_whole_distance(input: &Vec<Waypoint>) -> u32 {
     return whole_distance;
 }
 
+fn part_2(input: &[Waypoint]) -> u32 {
+    let mut counts = [0u32; RING as usize];
+
+    for item in input {
+        counts[*item as usize] += 1;
+    }
+
+    let mut total = 0;
+    let mut current_waypoint = Waypoint::R;
+
+    for waypoint in PART2_ORDER {
+        let count = counts[waypoint as usize];
+        if count == 0 {
+            continue;
+        }
+
+        // first visit
+        total += get_distance(&current_waypoint, &waypoint);
+
+        // later visits multiplied by 6 (full laps)
+        total += RING * (count - 1);
+        current_waypoint = waypoint;
+    }
+
+    total
+}
+
 fn main() {
     let input = get_input();
 
@@ -70,31 +96,8 @@ fn main() {
     // PART 1 END
 
     // PART 2
-    let mut rearranged: Vec<Waypoint> = Vec::new();
-
-    for n in 0..6 {
-        let waypoint = if n == 0 {
-            Waypoint::R
-        } else if n == 1 {
-            Waypoint::V
-        } else if n == 2 {
-            Waypoint::B
-        } else if n == 3 {
-            Waypoint::G
-        } else if n == 4 {
-            Waypoint::Y
-        } else {
-            Waypoint::O
-        };
-
-        for item in &input {
-            if waypoint == *item {
-                rearranged.push(*item)
-            }
-        }
-    }
-
-    let whole_distance = get_whole_distance(&rearranged);
+    let whole_distance = part_2(&input);
 
     println!("(PART 2) Distance {whole_distance}");
+    // PART 2 END
 }
