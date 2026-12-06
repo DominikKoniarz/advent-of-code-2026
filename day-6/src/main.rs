@@ -35,19 +35,17 @@ fn main() {
     // println!("{corner}");
     // dbg!(neighbors);
 
-    for (_, (node, neighbors)) in graph.iter().enumerate() {
-        if neighbors.len() < 3 {
-            continue;
-        }
+    // Vec, HashMap for each corner, HashMap<node, distance>
+    let from_corners: Vec<HashMap<i32, i32>> = corners
+        .iter()
+        .map(|corner| distances_from(&graph, *corner))
+        .collect();
 
-        let distances = corners
+    for node in graph.keys() {
+        let first = from_corners[0][node];
+        let same = from_corners
             .iter()
-            .map(|c| bfs(&graph, *node, *c).unwrap())
-            .collect::<Vec<i32>>();
-
-        let first = distances.first().unwrap();
-
-        let same = distances.iter().all(|value| *value == *first);
+            .all(|distances| distances[node] == first);
 
         if same {
             println!("Part1: {node}");
@@ -119,7 +117,28 @@ fn main() {
     println!("{} {}", position.0 + x, position.1 + y);
 }
 
-fn bfs(graph: &HashMap<i32, HashSet<i32>>, from: i32, to: i32) -> Option<i32> {
+fn distances_from(graph: &HashMap<i32, HashSet<i32>>, start: i32) -> HashMap<i32, i32> {
+    let mut distance = HashMap::new();
+    let mut queue = VecDeque::from([start]);
+    distance.insert(start, 0);
+
+    while let Some(node) = queue.pop_front() {
+        let current = distance[&node];
+
+        for neighbor in &graph[&node] {
+            if distance.contains_key(neighbor) {
+                continue;
+            }
+
+            distance.insert(*neighbor, current + 1);
+            queue.push_back(*neighbor);
+        }
+    }
+
+    distance
+}
+
+fn _bfs(graph: &HashMap<i32, HashSet<i32>>, from: i32, to: i32) -> Option<i32> {
     let mut visited = HashMap::new();
     let mut queue = VecDeque::from([from]);
 
