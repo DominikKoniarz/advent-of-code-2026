@@ -1,6 +1,6 @@
 use core::panic;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     fs::File,
     io::{BufRead, BufReader},
 };
@@ -135,6 +135,17 @@ struct ExactTreeNode {
     y: i32,
 }
 
+#[derive(Debug, Clone)]
+struct BetweenWithOneUnresolved {
+    between: String,
+    between_x: i32,
+    between_y: i32,
+    unresolved: String,
+    resolved: String,
+    resolved_x: i32,
+    resolved_y: i32,
+}
+
 fn main() {
     let file = File::open("input.txt").unwrap();
     let lines = BufReader::new(file).lines();
@@ -188,8 +199,6 @@ fn main() {
     dbg!(resolved_nodes.len(), not_resolved.len());
 
     // let mut queue: VecDeque<Instruction> = not_resolved.clone().into_iter().collect();
-
-    // let mut instructions = instructions.clone();
 
     for r in &resolved_nodes {
         instructions
@@ -245,44 +254,210 @@ fn main() {
         }
     }
 
-    dbg!(
-        not_resolved_deps_of_not_resolved.len(),
-        resolved_deps_of_not_resolved
-    );
+    // let resolved_but_not_on_the_left = resolved_nodes
+    //     .iter()
+    //     .find(|n| !instructions.contains_key(&n.loc));
 
-    dbg!(dependants_of_htn);
+    // dbg!(resolved_but_not_on_the_left);
 
-    // let found = resolved_nodes.iter().find(|n| n.loc == String::from("HTN"));
+    let mut betweens_with_one_unresolved =
+        find_betweens_with_one_unresolved(&instructions, &resolved_locs, &resolved_nodes);
 
-    // dbg!(found);
+    dbg!(betweens_with_one_unresolved.len());
 
-    // while let Some(node) = queue.pop_front() {
-    //     match node {
-    //         Instruction::Between { .. } => {
-    //             let tree = build_tree(&instructions, node.clone());
+    drop(resolved_locs);
 
-    //             if let Some(t) = tree {
-    //                 resolve_tree(t, &mut resolved_nodes);
-    //             } else {
-    //                 // queue.push_back(node);
-    //             };
-    //         }
-    //         Instruction::Relative { .. } => {
-    //             let tree = build_tree(&instructions, node.clone());
+    let mut i = 0;
+    while i < betweens_with_one_unresolved.len() {
+        let b = betweens_with_one_unresolved[i].clone();
+        i += 1;
 
-    //             if let Some(t) = tree {
-    //                 resolve_tree(t, &mut resolved_nodes);
-    //             } else {
-    //                 // queue.push_back(node);
-    //             };
-    //         }
-    //         Instruction::Exact { x, y, loc } => {
-    //             resolved_nodes.insert(ExactTreeNode { loc, x, y });
-    //         }
-    //     };
-    // }
+        let new_resolved_x = 2 * b.between_x - b.resolved_x;
+        let new_resolved_y = 2 * b.between_y - b.resolved_y;
 
-    // dbg!(&not_resolved);
+        resolved_nodes.insert(ExactTreeNode {
+            loc: b.unresolved.clone(),
+            x: new_resolved_x,
+            y: new_resolved_y,
+        });
+
+        let resolved_locs: HashSet<&str> = resolved_nodes.iter().map(|n| n.loc.as_str()).collect();
+        let new_betweens_with_one_unresolved =
+            find_betweens_with_one_unresolved(&instructions, &resolved_locs, &resolved_nodes);
+
+        for candidate in new_betweens_with_one_unresolved {
+            let already_queued = betweens_with_one_unresolved.iter().any(|existing| {
+                existing.between == candidate.between && existing.unresolved == candidate.unresolved
+            });
+
+            if !already_queued {
+                betweens_with_one_unresolved.push(candidate);
+            }
+        }
+    }
+
+    dbg!(resolved_nodes.len());
+
+    let (x, y) = solve_position(&instructions, X);
+    println!("Part 2: {x},{y}");
+}
+
+fn solve_position(
+    instructions: &HashMap<String, HashSet<Instruction>>,
+    target: &str,
+) -> (i32, i32) {
+    let mut neighbors: HashMap<String, Vec<String>> = HashMap::new();
+    let mut link = |neighbors: &mut HashMap<String, Vec<String>>, a: &str, b: &str| {
+        neighbors.entry(a.to_string()).or_default().push(b.to_string());
+        neighbors.entry(b.to_string()).or_default().push(a.to_string());
+    };
+
+    for instruction in instructions.values().flatten() {
+        match instruction {
+            Instruction::Relative { loc, from, .. } => link(&mut neighbors, loc, from),
+            Instruction::Between { loc, a, b } => {
+                link(&mut neighbors, loc, a);
+                link(&mut neighbors, loc, b);
+            }
+            Instruction::Exact { loc, .. } => {
+                neighbors.entry(loc.clone()).or_default();
+            }
+        }
+    }
+
+    let mut component = Vec::new();
+    let mut index = HashMap::new();
+    let mut queue = vec![target.to_string()];
+    let mut head = 0;
+
+    while head < queue.len() {
+        let name = queue[head].clone();
+        head += 1;
+
+        if index.contains_key(&name) {
+            continue;
+        }
+
+        index.insert(name.clone(), component.len());
+        component.push(name.clone());
+
+        if let Some(next) = neighbors.get(&name) {
+            queue.extend(next.iter().cloned());
+        }
+    }
+
+    let x = solve_axis(instructions, &component, &index, target, true);
+    let y = solve_axis(instructions, &component, &index, target, false);
+    (x, y)
+}
+
+fn solve_axis(
+    instructions: &HashMap<String, HashSet<Instruction>>,
+    component: &[String],
+    index: &HashMap<String, usize>,
+    target: &str,
+    axis_x: bool,
+) -> i32 {
+    let n = component.len();
+    let mut rows = Vec::new();
+
+    for instruction in instructions.values().flatten() {
+        let mut row = vec![0i128; n + 1];
+
+        match instruction {
+            Instruction::Exact { loc, x, y } => {
+                let Some(&i) = index.get(loc) else { continue };
+                row[i] = 1;
+                row[n] = if axis_x { *x } else { *y } as i128;
+            }
+            Instruction::Relative { loc, x, y, from } => {
+                let (Some(&loc_i), Some(&from_i)) = (index.get(loc), index.get(from)) else {
+                    continue;
+                };
+                row[loc_i] = 1;
+                row[from_i] -= 1;
+                row[n] = if axis_x { *x } else { *y } as i128;
+            }
+            Instruction::Between { loc, a, b } => {
+                let (Some(&loc_i), Some(&a_i), Some(&b_i)) =
+                    (index.get(loc), index.get(a), index.get(b))
+                else {
+                    continue;
+                };
+                row[loc_i] = 2;
+                row[a_i] -= 1;
+                row[b_i] -= 1;
+            }
+        }
+
+        normalize(&mut row);
+        if row.iter().any(|coeff| *coeff != 0) {
+            rows.push(row);
+        }
+    }
+
+    let mut used = vec![false; rows.len()];
+
+    for col in 0..n {
+        let Some(pivot_at) = rows
+            .iter()
+            .enumerate()
+            .find(|(r, row)| !used[*r] && row[col] != 0)
+            .map(|(r, _)| r)
+        else {
+            continue;
+        };
+        used[pivot_at] = true;
+
+        let pivot_row = rows[pivot_at].clone();
+        let pivot = pivot_row[col];
+
+        for r in 0..rows.len() {
+            if r == pivot_at || rows[r][col] == 0 {
+                continue;
+            }
+
+            let factor = rows[r][col];
+            for c in 0..=n {
+                rows[r][c] = pivot * rows[r][c] - factor * pivot_row[c];
+            }
+            normalize(&mut rows[r]);
+        }
+    }
+
+    let target_i = index[target];
+    rows.iter()
+        .find_map(|row| {
+            let terms: Vec<usize> = (0..n).filter(|col| row[*col] != 0).collect();
+            if terms == [target_i] && row[n] % row[target_i] == 0 {
+                Some((row[n] / row[target_i]) as i32)
+            } else {
+                None
+            }
+        })
+        .expect("target coordinate was not determined")
+}
+
+fn normalize(row: &mut [i128]) {
+    let mut divisor = 0i128;
+    for coeff in row.iter() {
+        divisor = gcd(divisor, coeff.abs());
+    }
+
+    if divisor > 1 {
+        for coeff in row {
+            *coeff /= divisor;
+        }
+    }
+}
+
+fn gcd(mut a: i128, mut b: i128) -> i128 {
+    while b != 0 {
+        let rest = a % b;
+        a = b;
+        b = rest;
+    }
+    a
 }
 
 fn build_tree(
@@ -372,4 +547,45 @@ fn resolve_tree(tree_node: TreeNode, resolved_nodes: &mut HashSet<ExactTreeNode>
     resolved_nodes.insert(exact.clone());
 
     exact
+}
+
+fn find_betweens_with_one_unresolved(
+    instructions: &HashMap<String, HashSet<Instruction>>,
+    resolved_locs: &HashSet<&str>,
+    resolved_nodes: &HashSet<ExactTreeNode>,
+) -> Vec<BetweenWithOneUnresolved> {
+    instructions
+        .values()
+        .flatten()
+        .filter_map(|instruction| {
+            let Instruction::Between { loc, a, b } = instruction else {
+                return None;
+            };
+
+            if !resolved_locs.contains(loc.as_str()) {
+                return None;
+            }
+
+            let a_resolved = resolved_locs.contains(a.as_str());
+            let b_resolved = resolved_locs.contains(b.as_str());
+
+            if a_resolved == b_resolved {
+                return None;
+            }
+
+            let between = resolved_nodes.iter().find(|n| n.loc == *loc)?;
+            let (resolved_end, unresolved) = if a_resolved { (a, b) } else { (b, a) };
+            let resolved_end = resolved_nodes.iter().find(|n| n.loc == *resolved_end)?;
+
+            Some(BetweenWithOneUnresolved {
+                between: loc.clone(),
+                between_x: between.x,
+                between_y: between.y,
+                unresolved: unresolved.clone(),
+                resolved: resolved_end.loc.clone(),
+                resolved_x: resolved_end.x,
+                resolved_y: resolved_end.y,
+            })
+        })
+        .collect()
 }
